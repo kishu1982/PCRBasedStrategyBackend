@@ -413,7 +413,7 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       undLtp = spotLtp;
 
       // NSE / BSE index underlying: use synthetic future instead of spot
-       // NSE / BSE index underlying: use synthetic future instead of spot, only if enabled in env
+      // NSE / BSE index underlying: use synthetic future instead of spot, only if enabled in env
       const useSynthetic =
         String(this.env.get('PCR_USE_SYNTHETIC_UNDERLYING') ?? 'false')
           .trim()
@@ -429,7 +429,8 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
           undLtp = syn;
           undSource = 'SYNTHETIC';
         } // else: stays on spot until both ATM legs have ticks
-      }
+      } // closes the inner if
+    }
 
     // const n = cfg.strikesAroundAtm ?? 0; // 0 or missing = all strikes (old behaviour)
     // const chain =
