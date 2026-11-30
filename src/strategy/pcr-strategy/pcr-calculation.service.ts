@@ -18,6 +18,7 @@ import {
 } from './pcr-strategy.types';
 
 import { ExchangeDataService } from 'src/strategy/exchange-data/exchange-data.service';
+import { ConfigService } from '@nestjs/config';
 
 /*
 Every 10s: sums OI to get PCR, computes target lots, picks the contract, lists open positions, writes the snapshot JSON, deletes orphan snapshots, and holds the tick cache and subscription list
@@ -145,6 +146,12 @@ const pcrOptionInstrument = (exchange: string) =>
 const keyOf = (r: { exchange: string; token: string }) =>
   `${r.exchange}|${r.token}`;
 
+// true if the strike is an exact multiple of `step` (e.g. 26000 with step 1000)
+const isRoundStrike = (strike: number, step: number) =>
+  step > 0 &&
+  Number.isFinite(strike) &&
+  Math.abs(Math.round(strike / step) * step - strike) < 1e-6;
+
 @Injectable()
 export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PcrCalculationService.name);
@@ -162,6 +169,7 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     private readonly instruments: PcrInstrumentService,
     private readonly orders: OrdersService,
     private readonly exchangeData: ExchangeDataService,
+    private readonly env: ConfigService,
   ) {}
 
   onModuleInit() {
@@ -417,9 +425,24 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    // const n = cfg.strikesAroundAtm ?? 0; // 0 or missing = all strikes (old behaviour)
+    // const chain =
+    //   n > 0 ? this.pickStrikeWindow(fullChain, undLtp, n) : fullChain;
+    // chain.forEach((r) => nextRequired.add(keyOf(r)));
+
     const n = cfg.strikesAroundAtm ?? 0; // 0 or missing = all strikes (old behaviour)
-    const chain =
+    const windowed =
       n > 0 ? this.pickStrikeWindow(fullChain, undLtp, n) : fullChain;
+
+    // drop round strikes (e.g. 26000, 25000) so their OI is not counted in the PCR
+    const ignoreRound = Number(this.env.get('PCR_IGNORE_STRIKE_ROUND') ?? 0);
+    const chain =
+      ignoreRound > 0
+        ? windowed.filter(
+            (r) => !isRoundStrike(Number(r.strikePrice), ignoreRound),
+          )
+        : windowed;
+
     chain.forEach((r) => nextRequired.add(keyOf(r)));
 
     let callOi = 0,
