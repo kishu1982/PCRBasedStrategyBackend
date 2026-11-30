@@ -431,19 +431,12 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     // chain.forEach((r) => nextRequired.add(keyOf(r)));
 
     const n = cfg.strikesAroundAtm ?? 0; // 0 or missing = all strikes (old behaviour)
-    const windowed =
-      n > 0 ? this.pickStrikeWindow(fullChain, undLtp, n) : fullChain;
-
-    // drop round strikes (e.g. 26000, 25000) so their OI is not counted in the PCR
-    const ignoreRound = Number(this.env.get('PCR_IGNORE_STRIKE_ROUND') ?? 0);
     const chain =
-      ignoreRound > 0
-        ? windowed.filter(
-            (r) => !isRoundStrike(Number(r.strikePrice), ignoreRound),
-          )
-        : windowed;
-
+      n > 0 ? this.pickStrikeWindow(fullChain, undLtp, n) : fullChain;
     chain.forEach((r) => nextRequired.add(keyOf(r)));
+
+    // round strikes stay in the chain (window and strike count unchanged), but their OI counts as 0
+    const ignoreRound = Number(this.env.get('PCR_IGNORE_STRIKE_ROUND') ?? 0);
 
     let callOi = 0,
       putOi = 0,
@@ -452,10 +445,13 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       const t = this.ticks.get(keyOf(r));
       if (!t) continue; // no tick at all yet
       received++;
-      const oi = t.oi ?? 0;
+      const oi = isRoundStrike(Number(r.strikePrice), ignoreRound)
+        ? 0 // ignored round strike: 0 for both CE and PE
+        : (t.oi ?? 0);
       if (r.optType === 'CE') callOi += oi;
       else if (r.optType === 'PE') putOi += oi;
     }
+
     const pcr = callOi > 0 ? Number((putOi / callOi).toFixed(4)) : null;
 
     // --- lots ---
@@ -564,7 +560,8 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       },
       pcrStrikes: {
         strikesAroundAtm: n,
-        ...this.describeStrikes(chain, undLtp),
+        // ...this.describeStrikes(chain, undLtp),
+        ...this.describeStrikes(chain, undLtp, ignoreRound), // <-- new arg
       },
       lastExecution: this.lastExecution.get(String(cfg.id)) ?? null,
       updatedAt: new Date().toISOString(),
@@ -744,6 +741,7 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
   private describeStrikes(
     chain: PcrInstrument[],
     undLtp: number | null,
+    ignoreRound: number, // <-- new
   ): {
     atmStrike: number | null;
     callCount: number;
@@ -761,7 +759,9 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       const leg = {
         tradingSymbol: r.tradingSymbol,
         token: r.token,
-        oi: this.ticks.get(keyOf(r))?.oi ?? null,
+        oi: isRoundStrike(k, ignoreRound)
+          ? 0
+          : (this.ticks.get(keyOf(r))?.oi ?? null),
       };
       if (r.optType === 'CE') {
         row.ce = leg;
