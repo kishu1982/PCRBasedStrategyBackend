@@ -103,11 +103,14 @@ export function computeLots(
   bullStep: number,
   bearStep: number,
   lotsPerTrade: number,
+  maxTrades: number, // <-- new
 ) {
   if (pcr == null)
     return {
       direction: 'NA' as const,
       pcrLots: 0,
+      rawPcrLots: 0,
+      capped: false,
       lotsPerTrade,
       targetLots: 0,
     };
@@ -124,10 +127,14 @@ export function computeLots(
     diff = bearish - pcr;
     step = bearStep;
   }
-  const pcrLots = step > 0 ? Math.floor(Number((diff / step).toFixed(6))) : 0; // guard against a 0 step
+  const rawPcrLots =
+    step > 0 ? Math.floor(Number((diff / step).toFixed(6))) : 0;
+  const pcrLots = Math.min(rawPcrLots, maxTrades); // <-- the cap
   return {
     direction,
     pcrLots,
+    rawPcrLots, // what the steps alone would have given (useful on the UI)
+    capped: rawPcrLots > maxTrades,
     lotsPerTrade,
     targetLots: pcrLots * lotsPerTrade,
   };
@@ -450,6 +457,7 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     const bear = cfg.pcrBearishStartLevel ?? 0.8;
     const bullStep = cfg.pcrBullishStep ?? cfg.pcrStep ?? 0.1; // falls back to the old single step
     const bearStep = cfg.pcrBearishStep ?? cfg.pcrStep ?? 0.1;
+    const maxTrades = cfg.maxTradesPerSide ?? 5; // <-- covers old Mongo docs
     const lots = computeLots(
       pcr,
       bear,
@@ -457,6 +465,7 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       bullStep,
       bearStep,
       cfg.lotsPerTrade,
+      maxTrades, // <-- max trades cap, new param
     );
     // --- contract to trade + matching open positions ---
     const universe = await this.getTradeUniverse(cfg);
@@ -515,6 +524,7 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       // pcrStep: cfg.pcrStep ?? 0.1,
       pcrBullishStep: bullStep,
       pcrBearishStep: bearStep,
+      maxTradesPerSide: maxTrades,
       lots,
       optionType: pick.optType,
       contractToTrade: pick.contract,

@@ -79,6 +79,7 @@ export class PcrStrategyConfigService {
         // pcrStep: 0.1,
         pcrBullishStep: 0.1,
         pcrBearishStep: 0.1,
+        maxTradesPerSide: 5, // <-- max trade cap
         productType: 'M',
         status: 'INACTIVE', // safe default
         ...data,

@@ -37,6 +37,8 @@ export class PcrStrategyConfigEntity {
 
   @Column({ nullable: true })
   pcrBearishStep?: number;
+  @Column({ nullable: true })
+  maxTradesPerSide?: number; // default 5, caps pcrLots on both bullish and bearish side
   @Column() productType: string; // default 'M'
   @Column() underlyingExchange?: string; // e.g. NSE
   @Column() underlyingToken?: string; // e.g. 26000

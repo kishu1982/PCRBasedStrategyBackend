@@ -49,6 +49,7 @@ export interface PcrSnapshot {
   // pcrStep: number;
   pcrBullishStep: number;
   pcrBearishStep: number;
+  maxTradesPerSide: number; // <-- new
   lots: {
     direction: 'ABOVE' | 'BELOW' | 'NEUTRAL' | 'NA';
     pcrLots: number;

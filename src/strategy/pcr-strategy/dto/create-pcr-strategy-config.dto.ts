@@ -71,4 +71,10 @@ export class CreatePcrStrategyConfigDto {
   @IsInt()
   @Min(0)
   strikesAroundAtm?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  maxTradesPerSide?: number;
 }
