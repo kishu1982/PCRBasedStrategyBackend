@@ -15,6 +15,7 @@ const upper = ({ value }: { value: any }) =>
   typeof value === 'string' ? value.trim().toUpperCase() : value;
 const EXPIRY = /^\d{2}-[A-Za-z]{3}-\d{4}$/;
 const EXPIRY_MSG = 'must look like 09-NOV-2026';
+const HMS = /^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/;
 
 export class CreatePcrStrategyConfigDto {
   @Transform(upper) @IsString() @IsNotEmpty() contractName: string;
@@ -77,4 +78,12 @@ export class CreatePcrStrategyConfigDto {
   @IsInt()
   @Min(1)
   maxTradesPerSide?: number;
+
+  @IsOptional()
+  @Matches(HMS, { message: 'startTime must look like 09:16:30 (HH:MM:SS)' })
+  startTime?: string;
+
+  @IsOptional()
+  @Matches(HMS, { message: 'stopTime must look like 15:15:00 (HH:MM:SS)' })
+  stopTime?: string;
 }
