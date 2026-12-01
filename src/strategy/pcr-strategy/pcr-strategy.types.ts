@@ -50,6 +50,9 @@ export interface PcrSnapshot {
   pcrBullishStep: number;
   pcrBearishStep: number;
   maxTradesPerSide: number; // <-- new
+  startTime: string | null; // <-- new
+  stopTime: string | null; // <-- new
+  tradingWindowOpen: boolean; // <-- new
   lots: {
     direction: 'ABOVE' | 'BELOW' | 'NEUTRAL' | 'NA';
     pcrLots: number;

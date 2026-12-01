@@ -11,6 +11,7 @@ import { PcrStrategyConfigService } from './pcr-strategy-config.service';
 import { PcrCalculationService } from './pcr-calculation.service';
 import { PcrStrategyConfigEntity } from './entities/pcr-strategy-config.entity';
 import { MarketService } from 'src/market/market.service';
+import { isTradingWindowOpen } from './pcr-time.util';
 
 /*
 Every 5s: reads the snapshot, compares with live positions, plans and places orders, and records the result
@@ -23,6 +24,7 @@ export interface PlannedOrder {
   side: 'B' | 'S';
   quantity: number; // units = lots * lotSize
   reason: string;
+  opens?: boolean; // true = adds exposure, blocked outside the algo time window
 }
 
 export interface PcrExecutionResult {
@@ -51,6 +53,7 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PcrExecutionService.name);
   private timer: NodeJS.Timeout | null = null;
   private readonly lastBucket = new Map<string, number>();
+  private readonly lastWindow = new Map<string, boolean>();
   private readonly busy = new Set<string>();
 
   constructor(
@@ -86,6 +89,9 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
     const configs = await this.configService.getActiveConfigs();
     for (const c of configs) {
       const id = String(c.id);
+      const open = isTradingWindowOpen(c.startTime, c.stopTime);
+      if (this.lastWindow.get(id) === false && open) this.lastBucket.delete(id);
+      this.lastWindow.set(id, open); // window just opened: rebalance now, not at the next bucket
       if (this.busy.has(id)) continue;
       const bucket = Math.floor(
         (Date.now() + IST_MS) / (c.timeframeMinutes * 60_000),
@@ -228,6 +234,7 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
           reason: wrongDir
             ? 'close wrong-direction position'
             : 'close position on wrong CE/PE side or contract',
+          opens: false, // <-- new
         });
       } else {
         counted.push(p);
@@ -256,6 +263,7 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
         side: openSide,
         quantity: diff * lotSize,
         reason: `add ${diff} lots`,
+        opens: true,
       });
     } else if (diff < 0) {
       // reduce: cut non-snapshot strikes first, then the snapshot strike
@@ -274,16 +282,28 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
           side: closeSide,
           quantity: cut * p.lotSize,
           reason: `reduce ${cut} lots`,
+          opens: false, // <-- new timer
         });
         toCut -= cut;
       }
     }
 
+    // outside the algo time window: no new exposure, closing/reducing still allowed
+    const windowOpen = isTradingWindowOpen(fresh.startTime, fresh.stopTime);
+    if (!windowOpen) {
+      const closeOnly = plan.filter((o) => !o.opens);
+      if (closeOnly.length !== plan.length)
+        this.logger.log(
+          `PCR ${c.contractName}: outside algo window, blocked ${plan.length - closeOnly.length} opening order(s)`,
+        );
+      plan.splice(0, plan.length, ...closeOnly);
+    }
     const info: any = {
       at: new Date().toISOString(),
       pcr: snap.pcr,
       targetLots,
       heldLots,
+      windowOpen,
       plan,
     };
 
@@ -291,7 +311,9 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
       this.calc.recordExecution(id, { ...info, status: 'NOOP' });
       return {
         status: 'NOOP' as const,
-        reason: 'Already in line with PCR',
+        reason: windowOpen
+          ? 'Already in line with PCR'
+          : 'Outside algo time window: no new trades',
         orders: plan,
       };
     }

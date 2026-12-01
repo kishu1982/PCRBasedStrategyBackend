@@ -19,6 +19,7 @@ import {
 
 import { ExchangeDataService } from 'src/strategy/exchange-data/exchange-data.service';
 import { ConfigService } from '@nestjs/config';
+import { isTradingWindowOpen } from './pcr-time.util';
 
 /*
 Every 10s: sums OI to get PCR, computes target lots, picks the contract, lists open positions, writes the snapshot JSON, deletes orphan snapshots, and holds the tick cache and subscription list
@@ -551,6 +552,9 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       pcrBullishStep: bullStep,
       pcrBearishStep: bearStep,
       maxTradesPerSide: maxTrades,
+      startTime: cfg.startTime ?? null,
+      stopTime: cfg.stopTime ?? null,
+      tradingWindowOpen: isTradingWindowOpen(cfg.startTime, cfg.stopTime),
       lots,
       optionType: pick.optType,
       contractToTrade: pick.contract,

@@ -70,6 +70,9 @@ export class PcrStrategyConfigService {
       data.pcrBearishStartLevel ?? 0.8,
       data.pcrBullishStartLevel ?? 1.2,
     );
+    // check if start time is less than stop time
+    this.assertTimes(data.startTime ?? '09:16:00', data.stopTime ?? '15:15:00');
+
     await this.assertNoDuplicate(data.contractName, data.pcrExpiry);
     try {
       const entity = this.repo.create({
@@ -80,6 +83,8 @@ export class PcrStrategyConfigService {
         pcrBullishStep: 0.1,
         pcrBearishStep: 0.1,
         maxTradesPerSide: 5, // <-- max trade cap
+        startTime: '09:16:00', // <-- new
+        stopTime: '15:15:00', // <-- new
         productType: 'M',
         status: 'INACTIVE', // safe default
         ...data,
@@ -103,6 +108,15 @@ export class PcrStrategyConfigService {
       );
   }
 
+  //check if start time is less than stop time
+  private assertTimes(start?: string | null, stop?: string | null) {
+    // zero-padded HH:MM:SS strings compare correctly as text
+    if (start && stop && !(start < stop))
+      throw new BadRequestException(
+        'Start time must be earlier than stop time',
+      );
+  }
+
   findAll() {
     return this.repo.find();
   }
@@ -123,6 +137,10 @@ export class PcrStrategyConfigService {
     this.assertBand(
       data.pcrBearishStartLevel ?? existing.pcrBearishStartLevel ?? 0.8,
       data.pcrBullishStartLevel ?? existing.pcrBullishStartLevel ?? 1.2,
+    );
+    this.assertTimes(
+      data.startTime ?? existing.startTime,
+      data.stopTime ?? existing.stopTime,
     );
     const name = data.contractName ?? existing.contractName;
     const expiry = data.pcrExpiry ?? existing.pcrExpiry;
