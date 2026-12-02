@@ -766,13 +766,22 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     for (const r of chain) {
       const k = Number(r.strikePrice);
       if (!Number.isFinite(k)) continue;
-      const row = byStrike.get(k) ?? { strike: k, ce: null, pe: null };
+      // const row = byStrike.get(k) ?? { strike: k, ce: null, pe: null };
+      const row = byStrike.get(k) ?? {
+        strike: k,
+        pcr: null,
+        ce: null,
+        pe: null,
+      };
+
+      const tick = this.ticks.get(keyOf(r)); // <-- get tick prices
       const leg = {
         tradingSymbol: r.tradingSymbol,
         token: r.token,
         oi: isRoundStrike(k, ignoreRound)
           ? 0
           : (this.ticks.get(keyOf(r))?.oi ?? null),
+        ltp: tick?.lp ?? null, // <-- adding ltp of leg to the output, null if not available
       };
       if (r.optType === 'CE') {
         row.ce = leg;
@@ -784,7 +793,17 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       byStrike.set(k, row);
     }
 
-    const strikes = [...byStrike.values()].sort((a, b) => a.strike - b.strike);
+    // const strikes = [...byStrike.values()].sort((a, b) => a.strike - b.strike);
+    const strikes = [...byStrike.values()]
+      .map((s) => {
+        const callOi = s.ce?.oi ?? 0;
+        const putOi = s.pe?.oi ?? 0;
+        return {
+          ...s,
+          pcr: callOi > 0 ? Number((putOi / callOi).toFixed(4)) : null,
+        };
+      })
+      .sort((a, b) => a.strike - b.strike);
 
     let atmStrike: number | null = null;
     if (undLtp != null && strikes.length) {

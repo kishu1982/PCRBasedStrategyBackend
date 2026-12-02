@@ -56,6 +56,8 @@ export interface PcrSnapshot {
   lots: {
     direction: 'ABOVE' | 'BELOW' | 'NEUTRAL' | 'NA';
     pcrLots: number;
+    rawPcrLots: number; // <-- new
+    capped: boolean; // <-- new
     lotsPerTrade: number;
     targetLots: number;
   };
@@ -77,8 +79,25 @@ export interface PcrSnapshot {
   updatedAt: string;
 }
 
+// export interface PcrStrikeUsed {
+//   strike: number;
+//   ce: { tradingSymbol: string; token: string; oi: number | null } | null;
+//   pe: { tradingSymbol: string; token: string; oi: number | null } | null;
+// }
+
 export interface PcrStrikeUsed {
   strike: number;
-  ce: { tradingSymbol: string; token: string; oi: number | null } | null;
-  pe: { tradingSymbol: string; token: string; oi: number | null } | null;
+  pcr: number | null; // put OI / call OI at this strike
+  ce: {
+    tradingSymbol: string;
+    token: string;
+    oi: number | null;
+    ltp: number | null; // <-- new
+  } | null;
+  pe: {
+    tradingSymbol: string;
+    token: string;
+    oi: number | null;
+    ltp: number | null; // <-- new
+  } | null;
 }
