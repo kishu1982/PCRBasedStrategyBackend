@@ -467,7 +467,11 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     }
 
     // const pcr = callOi > 0 ? Number((putOi / callOi).toFixed(4)) : null;
-    const pcr = this.calcPcr(callOi, putOi, useChange);
+    // const pcr = this.calcPcr(callOi, putOi, useChange);
+    // net mode: callOi must be > 0. change mode: any non-zero call change (negative allowed)
+    const pcr = (useChange ? callOi !== 0 : callOi > 0)
+      ? Number((putOi / callOi).toFixed(4))
+      : null;
 
     // --- lots ---
     // const lots = computeLots(
@@ -812,10 +816,13 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
         return {
           ...s,
           // pcr: callOi > 0 ? Number((putOi / callOi).toFixed(4)) : null,
-          pcr:
-            useChange && (s.ce?.oi == null || s.pe?.oi == null)
-              ? null // missing data must not be read as "no change"
-              : this.calcPcr(callOi, putOi, useChange),
+          // pcr:
+          //   useChange && (s.ce?.oi == null || s.pe?.oi == null)
+          //     ? null // missing data must not be read as "no change"
+          //     : this.calcPcr(callOi, putOi, useChange),
+          pcr: (useChange ? callOi !== 0 : callOi > 0)
+            ? Number((putOi / callOi).toFixed(4))
+            : null,
         };
       })
       .sort((a, b) => a.strike - b.strike);
