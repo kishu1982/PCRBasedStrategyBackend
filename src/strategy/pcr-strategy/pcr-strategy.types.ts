@@ -43,6 +43,7 @@ export interface PcrSnapshot {
   totalCallOi: number;
   totalPutOi: number;
   pcr: number | null;
+  useOiChange: boolean;
   // pcrStartLevel: number;
   pcrBullishStartLevel: number;
   pcrBearishStartLevel: number;
@@ -91,13 +92,17 @@ export interface PcrStrikeUsed {
   ce: {
     tradingSymbol: string;
     token: string;
-    oi: number | null;
+    oi: number | null; // value used for PCR (net OI, or oi - poi in change mode)
+    totalOi: number | null; // raw oi from feed
+    poi: number | null; // previous-day closing OI from feed
     ltp: number | null; // <-- new
   } | null;
   pe: {
     tradingSymbol: string;
     token: string;
-    oi: number | null;
+    oi: number | null; // value used for PCR (net OI, or oi - poi in change mode)
+    totalOi: number | null; // raw oi from feed
+    poi: number | null; // previous-day closing OI from feed
     ltp: number | null; // <-- new
   } | null;
 }

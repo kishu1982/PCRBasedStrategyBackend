@@ -87,6 +87,7 @@ export class PcrStrategyConfigService {
         stopTime: '15:15:00', // <-- new
         productType: 'M',
         status: 'INACTIVE', // safe default
+        useOiChange: false,
         ...data,
       });
       return await this.repo.save(entity);

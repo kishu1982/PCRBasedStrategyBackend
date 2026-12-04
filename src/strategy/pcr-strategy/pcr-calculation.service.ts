@@ -159,7 +159,11 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
   private readonly DATA_DIR = path.join(process.cwd(), 'data', 'pcrStrategy');
   private readonly CYCLE_MS = 10_000;
 
-  private readonly ticks = new Map<string, { lp?: number; oi?: number }>();
+  // private readonly ticks = new Map<string, { lp?: number; oi?: number }>();
+  private readonly ticks = new Map<
+    string,
+    { lp?: number; oi?: number; poi?: number }
+  >();
   private required = new Set<string>();
   private readonly lastExecution = new Map<string, any>();
   private timer: NodeJS.Timeout | null = null;
@@ -195,6 +199,8 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     if (tick.lp !== undefined && Number(tick.lp) > 0) cur.lp = Number(tick.lp);
     if (tick.oi !== undefined && !Number.isNaN(Number(tick.oi)))
       cur.oi = Number(tick.oi);
+    if (tick.poi !== undefined && !Number.isNaN(Number(tick.poi)))
+      cur.poi = Number(tick.poi);
     this.ticks.set(key, cur);
   }
 
@@ -446,16 +452,16 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     // round strikes stay in the chain (window and strike count unchanged), but their OI counts as 0
     const ignoreRound = Number(this.env.get('PCR_IGNORE_STRIKE_ROUND') ?? 0);
 
+    const useChange = cfg.useOiChange === true;
+
     let callOi = 0,
       putOi = 0,
       received = 0;
     for (const r of chain) {
-      const t = this.ticks.get(keyOf(r));
-      if (!t) continue; // no tick at all yet
+      const v = this.oiValue(this.ticks.get(keyOf(r)), useChange);
+      if (v === null) continue; // no tick yet (or poi missing in change mode)
       received++;
-      const oi = isRoundStrike(Number(r.strikePrice), ignoreRound)
-        ? 0 // ignored round strike: 0 for both CE and PE
-        : (t.oi ?? 0);
+      const oi = isRoundStrike(Number(r.strikePrice), ignoreRound) ? 0 : v;
       if (r.optType === 'CE') callOi += oi;
       else if (r.optType === 'PE') putOi += oi;
     }
@@ -544,6 +550,7 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       totalCallOi: callOi,
       totalPutOi: putOi,
       pcr,
+      useOiChange: useChange, // <-- change in pcr value, if true, else absolute pcr value
       // pcrStartLevel: cfg.pcrStartLevel ?? 1,
       // in the returned object, replace pcrStartLevel with:
       pcrBullishStartLevel: bull,
@@ -572,7 +579,8 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       pcrStrikes: {
         strikesAroundAtm: n,
         // ...this.describeStrikes(chain, undLtp),
-        ...this.describeStrikes(chain, undLtp, ignoreRound), // <-- new arg
+        // ...this.describeStrikes(chain, undLtp, ignoreRound), // <-- new arg
+        ...this.describeStrikes(chain, undLtp, ignoreRound, useChange),
       },
       lastExecution: this.lastExecution.get(String(cfg.id)) ?? null,
       updatedAt: new Date().toISOString(),
@@ -753,6 +761,7 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     chain: PcrInstrument[],
     undLtp: number | null,
     ignoreRound: number, // <-- new
+    useChange: boolean, // <-- new
   ): {
     atmStrike: number | null;
     callCount: number;
@@ -774,14 +783,15 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
         pe: null,
       };
 
-      const tick = this.ticks.get(keyOf(r)); // <-- get tick prices
+      const tick = this.ticks.get(keyOf(r));
+      const v = this.oiValue(tick, useChange);
       const leg = {
         tradingSymbol: r.tradingSymbol,
         token: r.token,
-        oi: isRoundStrike(k, ignoreRound)
-          ? 0
-          : (this.ticks.get(keyOf(r))?.oi ?? null),
-        ltp: tick?.lp ?? null, // <-- adding ltp of leg to the output, null if not available
+        oi: isRoundStrike(k, ignoreRound) ? 0 : v, // value used for PCR
+        totalOi: tick?.oi ?? null, // raw
+        poi: tick?.poi ?? null, // raw
+        ltp: tick?.lp ?? null,
       };
       if (r.optType === 'CE') {
         row.ce = leg;
@@ -813,5 +823,16 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     }
 
     return { atmStrike, callCount, putCount, strikes };
+  }
+
+  /** OI value used for PCR. Returns null when the needed fields haven't arrived yet. */
+  private oiValue(
+    t: { oi?: number; poi?: number } | undefined,
+    useChange: boolean,
+  ): number | null {
+    if (!t) return null;
+    if (!useChange) return t.oi ?? 0; // old behaviour
+    if (t.oi === undefined || t.poi === undefined) return null; // need both
+    return t.oi - t.poi; // 120000 - 100000 = 20000
   }
 }

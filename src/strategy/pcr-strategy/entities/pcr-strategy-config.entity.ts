@@ -49,6 +49,8 @@ export class PcrStrategyConfigEntity {
   @Column() underlyingExchange?: string; // e.g. NSE
   @Column() underlyingToken?: string; // e.g. 26000
   @Column() strikesAroundAtm: number; // 0 = all
+  @Column({ nullable: true })
+  useOiChange?: boolean; // true = PCR from (oi - poi), false/undefined = PCR from total oi
 
   @CreateDateColumn() createdAt: Date;
   @UpdateDateColumn() updatedAt: Date;

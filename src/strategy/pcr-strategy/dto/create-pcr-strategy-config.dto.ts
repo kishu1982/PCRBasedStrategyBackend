@@ -9,6 +9,7 @@ import {
   Matches,
   Min,
   IsPositive,
+  IsBoolean,
 } from 'class-validator';
 
 const upper = ({ value }: { value: any }) =>
@@ -86,4 +87,6 @@ export class CreatePcrStrategyConfigDto {
   @IsOptional()
   @Matches(HMS, { message: 'stopTime must look like 15:15:00 (HH:MM:SS)' })
   stopTime?: string;
+
+  @IsOptional() @IsBoolean() useOiChange?: boolean;
 }
