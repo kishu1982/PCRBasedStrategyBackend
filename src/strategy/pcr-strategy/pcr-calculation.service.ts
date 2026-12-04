@@ -466,7 +466,8 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       else if (r.optType === 'PE') putOi += oi;
     }
 
-    const pcr = callOi > 0 ? Number((putOi / callOi).toFixed(4)) : null;
+    // const pcr = callOi > 0 ? Number((putOi / callOi).toFixed(4)) : null;
+    const pcr = this.calcPcr(callOi, putOi, useChange);
 
     // --- lots ---
     // const lots = computeLots(
@@ -810,7 +811,11 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
         const putOi = s.pe?.oi ?? 0;
         return {
           ...s,
-          pcr: callOi > 0 ? Number((putOi / callOi).toFixed(4)) : null,
+          // pcr: callOi > 0 ? Number((putOi / callOi).toFixed(4)) : null,
+          pcr:
+            useChange && (s.ce?.oi == null || s.pe?.oi == null)
+              ? null // missing data must not be read as "no change"
+              : this.calcPcr(callOi, putOi, useChange),
         };
       })
       .sort((a, b) => a.strike - b.strike);
@@ -834,5 +839,20 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     if (!useChange) return t.oi ?? 0; // old behaviour
     if (t.oi === undefined || t.poi === undefined) return null; // need both
     return t.oi - t.poi; // 120000 - 100000 = 20000
+  }
+
+  /** PCR from summed call/put values. In change mode it also handles unwinding (negative) sides. */
+  private calcPcr(
+    callOi: number,
+    putOi: number,
+    useChange: boolean,
+  ): number | null {
+    const r = (v: number) => Number(v.toFixed(4));
+    if (!useChange) return callOi > 0 ? r(putOi / callOi) : null; // net mode unchanged
+
+    const cap = Number(this.env.get('PCR_CHANGE_CAP') ?? 5);
+    if (callOi > 0) return r(putOi / callOi); // puts unwinding gives a negative value, which is bearish
+    if (putOi > 0) return cap; // calls unwinding (or flat) + puts building: bullish extreme
+    return null; // both unwinding, or nothing changed: no signal
   }
 }
