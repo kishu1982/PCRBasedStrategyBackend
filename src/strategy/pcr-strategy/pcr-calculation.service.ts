@@ -20,6 +20,7 @@ import {
 import { ExchangeDataService } from 'src/strategy/exchange-data/exchange-data.service';
 import { ConfigService } from '@nestjs/config';
 import { isTradingWindowOpen } from './pcr-time.util';
+import { PcrPoiService } from './pcr-poi.service';
 
 /*
 Every 10s: sums OI to get PCR, computes target lots, picks the contract, lists open positions, writes the snapshot JSON, deletes orphan snapshots, and holds the tick cache and subscription list
@@ -175,6 +176,7 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     private readonly orders: OrdersService,
     private readonly exchangeData: ExchangeDataService,
     private readonly env: ConfigService,
+    private readonly poi: PcrPoiService, // <-- new
   ) {}
 
   onModuleInit() {
@@ -453,12 +455,24 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     const ignoreRound = Number(this.env.get('PCR_IGNORE_STRIKE_ROUND') ?? 0);
 
     const useChange = cfg.useOiChange === true;
+    // change-OI mode: for strikes where the websocket gave no POI, queue the 09:15 candle OI fallback
+    if (useChange) {
+      this.poi.ensure(
+        chain.filter((r) => {
+          const k = keyOf(r);
+          const t = this.ticks.get(k);
+          return t !== undefined && !((t.poi ?? 0) > 0); // only if the feed is live for it
+        }),
+      );
+    }
 
     let callOi = 0,
       putOi = 0,
       received = 0;
     for (const r of chain) {
-      const v = this.oiValue(this.ticks.get(keyOf(r)), useChange);
+      // const v = this.oiValue(this.ticks.get(keyOf(r)), useChange);
+      const v = this.oiValue(this.ticks.get(keyOf(r)), useChange, keyOf(r));
+
       if (v === null) continue; // no tick yet (or poi missing in change mode)
       received++;
       const oi = isRoundStrike(Number(r.strikePrice), ignoreRound) ? 0 : v;
@@ -789,13 +803,15 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       };
 
       const tick = this.ticks.get(keyOf(r));
-      const v = this.oiValue(tick, useChange);
+      // const v = this.oiValue(tick, useChange);
+      const v = this.oiValue(tick, useChange, keyOf(r)); // was: this.oiValue(tick, useChange)
       const leg = {
         tradingSymbol: r.tradingSymbol,
         token: r.token,
         oi: isRoundStrike(k, ignoreRound) ? 0 : v, // value used for PCR
         totalOi: tick?.oi ?? null, // raw
-        poi: tick?.poi ?? null, // raw
+        // poi: tick?.poi ?? null, // raw
+        poi: this.effectivePoi(keyOf(r), tick) ?? null, // was: tick?.poi ?? null
         ltp: tick?.lp ?? null,
       };
       if (r.optType === 'CE') {
@@ -838,14 +854,36 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** OI value used for PCR. Returns null when the needed fields haven't arrived yet. */
+  // private oiValue(
+  //   t: { oi?: number; poi?: number } | undefined,
+  //   useChange: boolean,
+  // ): number | null {
+  //   if (!t) return null;
+  //   if (!useChange) return t.oi ?? 0; // old behaviour
+  //   if (t.oi === undefined || t.poi === undefined) return null; // need both
+  //   return t.oi - t.poi; // 120000 - 100000 = 20000
+  // }
+
+  /** POI: websocket value if > 0, else the cached 09:15 candle OI, else whatever the websocket had */
+  private effectivePoi(
+    key: string,
+    t: { poi?: number } | undefined,
+  ): number | undefined {
+    if (t?.poi !== undefined && t.poi > 0) return t.poi;
+    return this.poi.get(key) ?? t?.poi; // no fallback found: leave as it is
+  }
+
+  /** OI value used for PCR. Returns null when the needed fields haven't arrived yet. */
   private oiValue(
     t: { oi?: number; poi?: number } | undefined,
     useChange: boolean,
+    key: string,
   ): number | null {
     if (!t) return null;
     if (!useChange) return t.oi ?? 0; // old behaviour
-    if (t.oi === undefined || t.poi === undefined) return null; // need both
-    return t.oi - t.poi; // 120000 - 100000 = 20000
+    const poi = this.effectivePoi(key, t);
+    if (t.oi === undefined || poi === undefined) return null; // need both
+    return t.oi - poi;
   }
 
   /** PCR from summed call/put values. In change mode it also handles unwinding (negative) sides. */
