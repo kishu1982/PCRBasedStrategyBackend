@@ -139,7 +139,7 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
       const q: any = await this.market.getQuotes({ exch: exchange, token });
       if (!q || q.stat !== 'Ok') return null;
 
-      const ref = Number(side === 'B' ? q.sp2 : q.bp2);
+      const ref = Number(side === 'B' ? q.sp3 : q.bp3);
       const base = ref > 0 ? ref : Number(q.lp);
       if (!(base > 0)) return null;
 
