@@ -455,13 +455,17 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     const ignoreRound = Number(this.env.get('PCR_IGNORE_STRIKE_ROUND') ?? 0);
 
     const useChange = cfg.useOiChange === true;
-    // change-OI mode: for strikes where the websocket gave no POI, queue the 09:15 candle OI fallback
+
+    // drop strikes with no usable OI (subscriptions stay on, so they can come back)
+    const bad = this.unusableStrikes(chain, useChange);
+    const pcrChain = chain.filter((r) => !bad.has(Number(r.strikePrice)));
+
+    // change-OI mode: only look up POI for strikes that DO have OI but no websocket POI
     if (useChange) {
       this.poi.ensure(
-        chain.filter((r) => {
-          const k = keyOf(r);
-          const t = this.ticks.get(k);
-          return t !== undefined && !((t.poi ?? 0) > 0); // only if the feed is live for it
+        pcrChain.filter((r) => {
+          const t = this.ticks.get(keyOf(r));
+          return t !== undefined && (t.oi ?? 0) > 0 && !((t.poi ?? 0) > 0);
         }),
       );
     }
@@ -469,7 +473,7 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     let callOi = 0,
       putOi = 0,
       received = 0;
-    for (const r of chain) {
+    for (const r of pcrChain) {
       // const v = this.oiValue(this.ticks.get(keyOf(r)), useChange);
       const v = this.oiValue(this.ticks.get(keyOf(r)), useChange, keyOf(r));
 
@@ -589,17 +593,18 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       totalOpenLots,
       positionsOk: pos.ok,
       feed: {
-        totalStrikes: chain.length,
+        totalStrikes: pcrChain.length,
         received,
-        coverage: chain.length
-          ? Number((received / chain.length).toFixed(3))
+        coverage: pcrChain.length
+          ? Number((received / pcrChain.length).toFixed(3))
           : 0,
+        excluded: chain.length - pcrChain.length,
       },
       pcrStrikes: {
         strikesAroundAtm: n,
         // ...this.describeStrikes(chain, undLtp),
         // ...this.describeStrikes(chain, undLtp, ignoreRound), // <-- new arg
-        ...this.describeStrikes(chain, undLtp, ignoreRound, useChange),
+        ...this.describeStrikes(pcrChain, undLtp, ignoreRound, useChange),
       },
       lastExecution: this.lastExecution.get(String(cfg.id)) ?? null,
       updatedAt: new Date().toISOString(),
@@ -871,6 +876,28 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
   ): number | undefined {
     if (t?.poi !== undefined && t.poi > 0) return t.poi;
     return this.poi.get(key) ?? t?.poi; // no fallback found: leave as it is
+  }
+
+  /** Strikes (either leg) that can never give a usable OI value: dropped from PCR. */
+  private unusableStrikes(
+    chain: PcrInstrument[],
+    useChange: boolean,
+  ): Set<number> {
+    const bad = new Set<number>();
+    for (const r of chain) {
+      const key = keyOf(r);
+      const t = this.ticks.get(key);
+      if (!t) continue; // no tick yet = unknown, keep (coverage handles it)
+
+      const noOi = !((t.oi ?? 0) > 0); // feed is live but carries no OI
+      const hasPrev = useChange && (this.effectivePoi(key, t) ?? 0) > 0;
+
+      if (noOi && !hasPrev)
+        bad.add(Number(r.strikePrice)); // checked BEFORE any POI lookup
+      else if (useChange && !hasPrev && this.poi.isDead(key))
+        bad.add(Number(r.strikePrice));
+    }
+    return bad;
   }
 
   /** OI value used for PCR. Returns null when the needed fields haven't arrived yet. */

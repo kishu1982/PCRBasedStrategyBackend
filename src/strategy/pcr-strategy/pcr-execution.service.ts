@@ -180,8 +180,13 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
     if (!snap.strategyActive) return skip('Strategy inactive in snapshot');
     if (Date.now() - new Date(snap.updatedAt).getTime() > 30_000)
       return skip('Snapshot is stale');
+    //pcr coverage check: if the feed is incomplete, skip execution to avoid trading on partial data
     if (snap.pcr == null || snap.feed.coverage < 0.9)
       return skip('PCR feed incomplete');
+    const total = snap.feed.totalStrikes + (snap.feed.excluded ?? 0);
+    if (total > 0 && (snap.feed.excluded ?? 0) / total > 0.2)
+      return skip('Too many strikes excluded from PCR');
+
     if (!snap.contractToTrade)
       return skip(snap.contractReason ?? 'No contract to trade');
 

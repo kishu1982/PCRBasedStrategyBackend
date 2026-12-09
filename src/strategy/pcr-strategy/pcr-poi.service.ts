@@ -14,6 +14,7 @@ const IST_MS = 330 * 60 * 1000;
 const DAY_MS = 86_400_000;
 const GAP_MS = 300; // pause between API calls
 const RETRY_MS = 60_000; // don't retry the same token sooner than this
+const MAX_TRIES = 3; // empty answers allowed before a token is marked dead for the day
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface TokenRef {
@@ -39,6 +40,9 @@ export class PcrPoiService implements OnModuleInit {
   private readonly queued = new Set<string>();
   private queue: TokenRef[] = [];
 
+  private readonly fails = new Map<string, number>(); // key -> empty answers so far
+  private readonly dead = new Set<string>(); // keys with no OI data today
+
   constructor(private readonly market: MarketService) {}
 
   async onModuleInit() {
@@ -62,6 +66,7 @@ export class PcrPoiService implements OnModuleInit {
     const now = Date.now();
     for (const r of rows) {
       const key = `${r.exchange}|${r.token}`;
+      if (this.dead.has(key)) continue;
       if (this.cache.has(key) || this.queued.has(key)) continue;
       if (now - (this.lastTry.get(key) ?? 0) < RETRY_MS) continue;
       if (!this.isReady(r.exchange)) continue;
@@ -71,6 +76,10 @@ export class PcrPoiService implements OnModuleInit {
     if (this.queue.length) void this.drain();
   }
 
+  /** True when this token returned no OI MAX_TRIES times today. */
+  isDead(key: string): boolean {
+    return this.day === this.istDate() && this.dead.has(key);
+  }
   /* ---------- internals ---------- */
 
   private async drain() {
@@ -86,10 +95,26 @@ export class PcrPoiService implements OnModuleInit {
         if (this.cache.has(key)) continue;
 
         this.lastTry.set(key, Date.now());
+        // const oi = await this.fetchFirstCandleOi(r.exchange, r.token);
+        // if (oi != null && oi > 0) {
+        //   this.cache.set(key, oi);
+        //   dirty = true;
+        // }
         const oi = await this.fetchFirstCandleOi(r.exchange, r.token);
         if (oi != null && oi > 0) {
           this.cache.set(key, oi);
+          this.fails.delete(key);
           dirty = true;
+        } else if (oi === 0) {
+          // API answered but there is no OI: count it. (null = API error, not counted)
+          const n = (this.fails.get(key) ?? 0) + 1;
+          this.fails.set(key, n);
+          if (n >= MAX_TRIES) {
+            this.dead.add(key);
+            this.logger.warn(
+              `POI ${key}: no OI after ${n} tries, marked dead for today`,
+            );
+          }
         }
         await sleep(GAP_MS);
       }
@@ -114,6 +139,17 @@ export class PcrPoiService implements OnModuleInit {
         endtime: String(Math.floor(Date.now() / 1000)),
         interval: '1',
       });
+
+      // real API failure (not just "no data") -> don't count as a miss
+      if (
+        res?.stat === 'Not_Ok' &&
+        !String(res?.emsg ?? '')
+          .toLowerCase()
+          .includes('no data')
+      ) {
+        return null;
+      }
+
       const rows: any[] = Array.isArray(res)
         ? res
         : Array.isArray(res?.data)
@@ -123,7 +159,7 @@ export class PcrPoiService implements OnModuleInit {
       const first = rows
         .filter((c) => c?.stat === 'Ok' && Number(c.oi) > 0)
         .sort((a, b) => Number(a.ssboe) - Number(b.ssboe))[0];
-      if (!first) return null;
+      if (!first) return 0; // answered, but no OI
       this.logger.debug(
         `POI ${exchange}|${token} = ${first.oi} (candle ${first.time})`,
       );
@@ -173,6 +209,8 @@ export class PcrPoiService implements OnModuleInit {
     this.cache.clear();
     this.lastTry.clear();
     this.queued.clear();
+    this.fails.clear();
+    this.dead.clear();
     this.queue = [];
     this.fileLoaded = false;
   }

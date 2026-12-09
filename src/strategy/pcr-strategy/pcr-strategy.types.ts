@@ -68,7 +68,12 @@ export interface PcrSnapshot {
   openPositions: PcrPosition[];
   totalOpenLots: number;
   positionsOk: boolean;
-  feed: { totalStrikes: number; received: number; coverage: number };
+  feed: {
+    totalStrikes: number;
+    received: number;
+    coverage: number;
+    excluded?: number;
+  };
   pcrStrikes: {
     strikesAroundAtm: number; // 0 = all strikes
     atmStrike: number | null;
