@@ -154,6 +154,19 @@ const isRoundStrike = (strike: number, step: number) =>
   Number.isFinite(strike) &&
   Math.abs(Math.round(strike / step) * step - strike) < 1e-6;
 
+/** Price-level gate for NEW trades. level 0 = off. Bullish needs price above level, bearish below. */
+export function priceGateOk(
+  level: number,
+  direction: string | undefined,
+  undLtp: number | null | undefined,
+): boolean {
+  if (!(level > 0)) return true;
+  if (undLtp == null) return false;
+  if (direction === 'ABOVE') return undLtp > level;
+  if (direction === 'BELOW') return undLtp < level;
+  return true; // neutral/NA: nothing to open anyway
+}
+
 @Injectable()
 export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PcrCalculationService.name);
@@ -523,6 +536,11 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       cfg.lotsPerTrade,
       maxTrades, // <-- max trades cap, new param
     );
+
+    // check levels gate
+    const priceLevel = Number(cfg.priceLevel ?? 0);
+    const priceOk = priceGateOk(priceLevel, lots.direction, undLtp);
+
     // --- contract to trade + matching open positions ---
     const universe = await this.getTradeUniverse(cfg);
     const openPositions = this.mapPositions(universe, pos.rows).filter(
@@ -585,6 +603,8 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       startTime: cfg.startTime ?? null,
       stopTime: cfg.stopTime ?? null,
       tradingWindowOpen: isTradingWindowOpen(cfg.startTime, cfg.stopTime),
+      priceLevel,
+      priceOk,
       lots,
       optionType: pick.optType,
       contractToTrade: pick.contract,

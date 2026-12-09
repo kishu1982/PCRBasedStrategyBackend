@@ -88,6 +88,7 @@ export class PcrStrategyConfigService {
         productType: 'M',
         status: 'INACTIVE', // safe default
         useOiChange: false,
+        priceLevel: 0, // level to trade above or below underlying price, 0 = no filter
         ...data,
       });
       return await this.repo.save(entity);

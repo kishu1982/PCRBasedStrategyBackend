@@ -8,7 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { OrdersService } from 'src/orders/orders.service'; // adjust
 import { PlaceOrderDto } from 'src/orders/dto/place-order.dto'; // adjust
 import { PcrStrategyConfigService } from './pcr-strategy-config.service';
-import { PcrCalculationService } from './pcr-calculation.service';
+import { PcrCalculationService, priceGateOk } from './pcr-calculation.service';
 import { PcrStrategyConfigEntity } from './entities/pcr-strategy-config.entity';
 import { MarketService } from 'src/market/market.service';
 import { isTradingWindowOpen } from './pcr-time.util';
@@ -303,12 +303,31 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
         );
       plan.splice(0, plan.length, ...closeOnly);
     }
+
+    // price-level gate: no NEW exposure unless underlying is on the right side of the level
+    const priceLevel = Number(fresh.priceLevel ?? 0);
+    const priceOk = priceGateOk(
+      priceLevel,
+      snap.lots.direction,
+      snap.underlying?.ltp,
+    );
+    if (!priceOk) {
+      const closeOnly = plan.filter((o) => !o.opens);
+      if (closeOnly.length !== plan.length)
+        this.logger.log(
+          `PCR ${c.contractName}: price level ${priceLevel} not met (underlying ${snap.underlying?.ltp ?? 'n/a'}, ${snap.lots.direction}), blocked ${plan.length - closeOnly.length} opening order(s)`,
+        );
+      plan.splice(0, plan.length, ...closeOnly);
+    }
+
     const info: any = {
       at: new Date().toISOString(),
       pcr: snap.pcr,
       targetLots,
       heldLots,
       windowOpen,
+      priceLevel,
+      priceOk,
       plan,
     };
 
@@ -316,9 +335,11 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
       this.calc.recordExecution(id, { ...info, status: 'NOOP' });
       return {
         status: 'NOOP' as const,
-        reason: windowOpen
-          ? 'Already in line with PCR'
-          : 'Outside algo time window: no new trades',
+        reason: !windowOpen
+          ? 'Outside algo time window: no new trades'
+          : !priceOk
+            ? 'Price level condition not met: no new trades'
+            : 'Already in line with PCR',
         orders: plan,
       };
     }

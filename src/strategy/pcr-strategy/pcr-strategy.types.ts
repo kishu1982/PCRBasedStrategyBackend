@@ -54,6 +54,8 @@ export interface PcrSnapshot {
   startTime: string | null; // <-- new
   stopTime: string | null; // <-- new
   tradingWindowOpen: boolean; // <-- new
+  priceLevel: number; // 0 = off
+  priceOk: boolean; // true when the price gate allows new trades
   lots: {
     direction: 'ABOVE' | 'BELOW' | 'NEUTRAL' | 'NA';
     pcrLots: number;

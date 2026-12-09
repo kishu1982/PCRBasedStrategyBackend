@@ -63,6 +63,11 @@ export class CreatePcrStrategyConfigDto {
   @IsOptional() @IsString() underlyingToken?: string;
 
   @IsOptional()
+  @IsNumber()
+  @Min(0)
+  priceLevel?: number;
+
+  @IsOptional()
   @Transform(({ value }) =>
     value === undefined || value === null || value === ''
       ? undefined
