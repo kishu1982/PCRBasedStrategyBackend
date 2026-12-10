@@ -159,6 +159,12 @@ export class PcrStrategyConfigService {
     return this.repo.save(existing);
   }
 
+  async setPriceLevel(id: string, priceLevel: number) {
+    const existing = await this.findById(id);
+    existing.priceLevel = priceLevel;
+    return this.repo.save(existing);
+  }
+
   async remove(id: string) {
     await this.findById(id);
     await this.repo.delete(this.oid(id));
