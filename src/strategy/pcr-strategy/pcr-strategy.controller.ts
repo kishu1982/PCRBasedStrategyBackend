@@ -14,6 +14,7 @@ import { CreatePcrStrategyConfigDto } from './dto/create-pcr-strategy-config.dto
 import {
   UpdatePcrStatusDto,
   UpdatePcrStrategyConfigDto,
+  UpdatePcrPriceLevelDto,
 } from './dto/update-pcr-strategy-config.dto';
 
 @Controller('pcr-strategy')
@@ -45,6 +46,14 @@ export class PcrStrategyController {
   ) {
     return this.configService.setStatus(id, dto.status);
   }
+
+  @Post('config/:id/price-level') setPriceLevel(
+    @Param('id') id: string,
+    @Body() dto: UpdatePcrPriceLevelDto,
+  ) {
+    return this.configService.setPriceLevel(id, dto.priceLevel);
+  }
+
   @Delete('config/:id') remove(@Param('id') id: string) {
     return this.configService.remove(id);
   }
