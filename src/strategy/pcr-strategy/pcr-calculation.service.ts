@@ -500,9 +500,12 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     // const pcr = callOi > 0 ? Number((putOi / callOi).toFixed(4)) : null;
     // const pcr = this.calcPcr(callOi, putOi, useChange);
     // net mode: callOi must be > 0. change mode: any non-zero call change (negative allowed)
-    const pcr = (useChange ? callOi !== 0 : callOi > 0)
-      ? Number((putOi / callOi).toFixed(4))
-      : null;
+    // const pcr = (useChange ? callOi !== 0 : callOi > 0)
+    //   ? Number((putOi / callOi).toFixed(4))
+    //   : null;
+
+    // net mode: callOi must be > 0. change mode: handles unwinding sides (see calcPcr)
+    const pcr = this.calcPcr(callOi, putOi, useChange);
 
     // --- lots ---
     // const lots = computeLots(
@@ -861,9 +864,14 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
           //   useChange && (s.ce?.oi == null || s.pe?.oi == null)
           //     ? null // missing data must not be read as "no change"
           //     : this.calcPcr(callOi, putOi, useChange),
-          pcr: (useChange ? callOi !== 0 : callOi > 0)
-            ? Number((putOi / callOi).toFixed(4))
-            : null,
+          // pcr: (useChange ? callOi !== 0 : callOi > 0)
+          //   ? Number((putOi / callOi).toFixed(4))
+          //   : null,
+
+          pcr:
+            useChange && (s.ce?.oi == null || s.pe?.oi == null)
+              ? null // missing data must not be read as "no change"
+              : this.calcPcr(callOi, putOi, useChange),
         };
       })
       .sort((a, b) => a.strike - b.strike);
@@ -943,7 +951,8 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     if (!useChange) return callOi > 0 ? r(putOi / callOi) : null; // net mode unchanged
 
     const cap = Number(this.env.get('PCR_CHANGE_CAP') ?? 5);
-    if (callOi > 0) return r(putOi / callOi); // puts unwinding gives a negative value, which is bearish
+    // if (callOi > 0) return r(putOi / callOi); // puts unwinding gives a negative value, which is bearish
+    if (callOi > 0) return Math.min(r(putOi / callOi), cap);
     if (putOi > 0) return cap; // calls unwinding (or flat) + puts building: bullish extreme
     return null; // both unwinding, or nothing changed: no signal
   }
