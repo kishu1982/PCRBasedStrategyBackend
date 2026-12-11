@@ -951,8 +951,9 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     if (!useChange) return callOi > 0 ? r(putOi / callOi) : null; // net mode unchanged
 
     const cap = Number(this.env.get('PCR_CHANGE_CAP') ?? 5);
-    // if (callOi > 0) return r(putOi / callOi); // puts unwinding gives a negative value, which is bearish
-    if (callOi > 0) return Math.min(r(putOi / callOi), cap);
+    if (callOi > 0) return r(putOi / callOi); // puts unwinding gives a negative value, which is bearish
+    // if (callOi > 0) return Math.min(r(putOi / callOi), cap);
+
     if (putOi > 0) return cap; // calls unwinding (or flat) + puts building: bullish extreme
     return null; // both unwinding, or nothing changed: no signal
   }
