@@ -11,6 +11,7 @@ import { OrdersModule } from 'src/orders/orders.module'; // adjust; must export 
 import { ExchangeDataModule } from '../exchange-data/exchange-data.module';
 import { MarketModule } from '@/market/market.module';
 import { PcrPoiService } from './pcr-poi.service';
+import { PcrTrendExitService } from './pcr-trend-exit.service';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { PcrPoiService } from './pcr-poi.service';
     PcrCalculationService,
     PcrExecutionService,
     PcrPoiService,
+    PcrTrendExitService,
   ],
   exports: [PcrCalculationService],
 })

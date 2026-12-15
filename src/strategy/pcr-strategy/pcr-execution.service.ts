@@ -409,6 +409,119 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
       return false;
     }
   }
+
+  /** Close every open position on one trend side. Called by PcrTrendExitService. */
+  async closeBySide(
+    id: string,
+    trend: 'BULLISH' | 'BEARISH',
+  ): Promise<PcrExecutionResult> {
+    if (this.busy.has(id))
+      return { status: 'SKIPPED', reason: 'Rebalance running', orders: [] };
+
+    const c = await this.configService.findById(id);
+    if (c.status !== 'ACTIVE')
+      return { status: 'SKIPPED', reason: 'Config is INACTIVE', orders: [] };
+    if (!this.inSession(c.tradeExchange))
+      return {
+        status: 'SKIPPED',
+        reason: 'Outside market session',
+        orders: [],
+      };
+
+    this.busy.add(id);
+    try {
+      const executionEnabled = this.env.get('PCR_EXECUTION_ENABLED') === 'true';
+      const isOpt = c.tradeInstrumentType.startsWith('OPT');
+
+      // bullish = long CE, short PE, long future. bearish = the opposite
+      const isBullish = (p: { optType: string | null; netQty: number }) =>
+        isOpt ? (p.optType === 'CE') === p.netQty > 0 : p.netQty > 0;
+
+      const live = await this.calc.fetchNetPositions();
+      if (!live.ok)
+        return {
+          status: 'SKIPPED',
+          reason: 'Net positions unavailable',
+          orders: [],
+        };
+
+      const universe = await this.calc.getTradeUniverse(c);
+      const plan: PlannedOrder[] = this.calc
+        .mapPositions(universe, live.rows)
+        .filter((p) => p.netQty !== 0 && isBullish(p) === (trend === 'BULLISH'))
+        .map((p) => ({
+          exchange: p.exchange,
+          token: p.token,
+          tradingSymbol: p.tradingSymbol,
+          side: p.netQty > 0 ? ('S' as const) : ('B' as const),
+          quantity: Math.abs(p.netQty),
+          reason: `TREND EXIT: close ${trend} position`,
+          opens: false,
+        }));
+
+      const info: any = {
+        at: new Date().toISOString(),
+        trendExit: true,
+        trend,
+        plan,
+      };
+      if (!plan.length)
+        return { status: 'NOOP', reason: 'Nothing to exit', orders: [] };
+
+      if (!executionEnabled) {
+        this.logger.log(
+          `PCR ${c.contractName} TREND EXIT DRY RUN: ${JSON.stringify(plan)}`,
+        );
+        this.calc.recordExecution(id, { ...info, status: 'DRY_RUN' });
+        return { status: 'DRY_RUN', orders: plan };
+      }
+
+      // cancel our pending LMT orders so they don't fill after we close
+      if (!(await this.cancelPendingPcrOrders(c)))
+        return {
+          status: 'SKIPPED',
+          reason: 'Could not cancel pending orders',
+          orders: [],
+        };
+
+      const results: any[] = [];
+      for (const o of plan) {
+        try {
+          const price = await this.getLimitPrice(o.exchange, o.token, o.side);
+          if (price == null) throw new Error('Limit price unavailable');
+          const r: any = await this.orders.placeOrder({
+            buy_or_sell: o.side,
+            product_type: c.productType ?? 'M',
+            exchange: o.exchange,
+            tradingsymbol: o.tradingSymbol,
+            quantity: o.quantity,
+            price_type: 'LMT',
+            price,
+            trigger_price: 0,
+            discloseqty: 0,
+            retention: 'DAY',
+            amo: 'NO',
+            remarks: `PCR_${c.contractName}`,
+          } as PlaceOrderDto);
+          if (!r || r.stat !== 'Ok')
+            throw new Error(r?.emsg ?? 'Order rejected');
+          results.push({ ...o, price, ok: true, orderNo: r?.norenordno });
+        } catch (e: any) {
+          results.push({ ...o, ok: false, error: e?.message });
+          this.logger.error(
+            `PCR trend-exit order failed ${o.tradingSymbol}: ${e?.message}`,
+          );
+        }
+      }
+      const status = results.every((r) => r.ok) ? 'EXECUTED' : 'FAILED';
+      this.calc.recordExecution(id, { ...info, status, results });
+      return { status, orders: results };
+    } finally {
+      this.busy.delete(id);
+    }
+  }
+
+  // manual kill: cancel pending orders, close all positions, set config INACTIVE
   async killNow(
     id: string,
   ): Promise<PcrExecutionResult & { configStatus: string }> {

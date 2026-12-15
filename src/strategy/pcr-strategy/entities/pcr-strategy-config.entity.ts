@@ -54,6 +54,12 @@ export class PcrStrategyConfigEntity {
   @Column({ nullable: true })
   useOiChange?: boolean; // true = PCR from (oi - poi), false/undefined = PCR from total oi
 
+  @Column({ nullable: true })
+  exitOppositeEnabled?: boolean; // true = exit opposite-trend positions when price sustains across priceLevel
+
+  @Column({ nullable: true })
+  exitSustainMinutes?: number; // default 3
+
   @CreateDateColumn() createdAt: Date;
   @UpdateDateColumn() updatedAt: Date;
 }

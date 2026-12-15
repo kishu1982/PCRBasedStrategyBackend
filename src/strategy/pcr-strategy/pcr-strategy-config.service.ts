@@ -89,6 +89,8 @@ export class PcrStrategyConfigService {
         status: 'INACTIVE', // safe default
         useOiChange: false,
         priceLevel: 0, // level to trade above or below underlying price, 0 = no filter
+        exitOppositeEnabled: false, // enable disable option to exit opposite trend positions when price sustains across priceLevel
+        exitSustainMinutes: 3, // timmer to check oposite trend exit condition, default 3 minutes
         ...data,
       });
       return await this.repo.save(entity);

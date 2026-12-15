@@ -94,4 +94,12 @@ export class CreatePcrStrategyConfigDto {
   stopTime?: string;
 
   @IsOptional() @IsBoolean() useOiChange?: boolean;
+
+  @IsOptional() @IsBoolean() exitOppositeEnabled?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @IsPositive()
+  exitSustainMinutes?: number;
 }
