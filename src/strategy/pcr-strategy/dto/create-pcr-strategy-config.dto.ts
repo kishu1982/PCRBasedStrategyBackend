@@ -10,6 +10,7 @@ import {
   Min,
   IsPositive,
   IsBoolean,
+  Max,
 } from 'class-validator';
 
 const upper = ({ value }: { value: any }) =>
@@ -102,4 +103,22 @@ export class CreatePcrStrategyConfigDto {
   @IsNumber()
   @IsPositive()
   exitSustainMinutes?: number;
+
+  // partial booking logic, if enabled, will lock a percentage of maxTradesPerSide when price sustains across priceLevel for exitSustainMinutes
+  @IsOptional() @IsBoolean() enablePartialBookingLogic?: boolean;
+
+  // percent: 0.16 means 0.16%
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @IsPositive()
+  farPercentage?: number;
+
+  // percent of maxTradesPerSide to keep
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  @Max(100)
+  lockMaxQuantityPercent?: number;
 }

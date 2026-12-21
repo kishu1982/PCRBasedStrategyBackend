@@ -12,6 +12,7 @@ import { ExchangeDataModule } from '../exchange-data/exchange-data.module';
 import { MarketModule } from '@/market/market.module';
 import { PcrPoiService } from './pcr-poi.service';
 import { PcrTrendExitService } from './pcr-trend-exit.service';
+import { PcrPartialBookingService } from './pcr-partial-booking.service';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { PcrTrendExitService } from './pcr-trend-exit.service';
     PcrExecutionService,
     PcrPoiService,
     PcrTrendExitService,
+    PcrPartialBookingService,
   ],
   exports: [PcrCalculationService],
 })

@@ -21,6 +21,7 @@ import { ExchangeDataService } from 'src/strategy/exchange-data/exchange-data.se
 import { ConfigService } from '@nestjs/config';
 import { isTradingWindowOpen } from './pcr-time.util';
 import { PcrPoiService } from './pcr-poi.service';
+import { PcrPartialBookingService } from './pcr-partial-booking.service';
 
 /*
 Every 10s: sums OI to get PCR, computes target lots, picks the contract, lists open positions, writes the snapshot JSON, deletes orphan snapshots, and holds the tick cache and subscription list
@@ -189,7 +190,8 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     private readonly orders: OrdersService,
     private readonly exchangeData: ExchangeDataService,
     private readonly env: ConfigService,
-    private readonly poi: PcrPoiService, // <-- new
+    private readonly poi: PcrPoiService, // <-- previous open interest service
+    private readonly partial: PcrPartialBookingService,
   ) {}
 
   onModuleInit() {
@@ -554,6 +556,15 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
     openPositions.forEach((p) => nextRequired.add(keyOf(p)));
     if (pick.contract) nextRequired.add(keyOf(pick.contract));
 
+    // spot, not synthetic: the unlock candles are spot candles, so lock on the same series
+    const lock = await this.partial.evaluate({
+      cfg,
+      positionsOk: pos.ok,
+      openPositions,
+      und,
+      ltp: spotLtp,
+    });
+
     // to get option total postions
     // const dirSign = cfg.side === 'BUY' ? 1 : -1;
     // to get option total postions
@@ -608,6 +619,15 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
       tradingWindowOpen: isTradingWindowOpen(cfg.startTime, cfg.stopTime),
       priceLevel,
       priceOk,
+      partialBooking: {
+        enabled: cfg.enablePartialBookingLogic === true,
+        farPercentage: cfg.farPercentage ?? 0.16,
+        lockMaxQuantityPercent: cfg.lockMaxQuantityPercent ?? 50,
+        locked: !!lock,
+        trend: lock?.trend ?? null,
+        lockedMaxTrades: lock?.lockedMaxTrades ?? null,
+        lockedAt: lock?.lockedAt ?? null,
+      },
       lots,
       optionType: pick.optType,
       contractToTrade: pick.contract,

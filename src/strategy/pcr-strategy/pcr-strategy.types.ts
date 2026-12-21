@@ -56,6 +56,15 @@ export interface PcrSnapshot {
   tradingWindowOpen: boolean; // <-- new
   priceLevel: number; // 0 = off
   priceOk: boolean; // true when the price gate allows new trades
+  partialBooking: {
+    enabled: boolean;
+    farPercentage: number;
+    lockMaxQuantityPercent: number;
+    locked: boolean;
+    trend: 'BULLISH' | 'BEARISH' | null;
+    lockedMaxTrades: number | null;
+    lockedAt: string | null;
+  };
   lots: {
     direction: 'ABOVE' | 'BELOW' | 'NEUTRAL' | 'NA';
     pcrLots: number;

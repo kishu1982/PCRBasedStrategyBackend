@@ -12,6 +12,7 @@ import { PcrCalculationService, priceGateOk } from './pcr-calculation.service';
 import { PcrStrategyConfigEntity } from './entities/pcr-strategy-config.entity';
 import { MarketService } from 'src/market/market.service';
 import { isTradingWindowOpen } from './pcr-time.util';
+import { PcrPartialBookingService } from './pcr-partial-booking.service';
 
 /*
 Every 5s: reads the snapshot, compares with live positions, plans and places orders, and records the result
@@ -62,6 +63,7 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
     private readonly orders: OrdersService,
     private readonly env: ConfigService,
     private readonly market: MarketService,
+    private readonly partial: PcrPartialBookingService,
   ) {}
 
   onModuleInit() {
@@ -253,9 +255,38 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
     );
 
     const maxLots = Number(this.env.get('PCR_MAX_LOTS') ?? 100);
-    const targetLots = Math.min(snap.lots.targetLots, maxLots);
+    // const targetLots = Math.min(snap.lots.targetLots, maxLots);
+    // if (snap.lots.targetLots > maxLots)
+    //   this.logger.warn(`Target lots clamped to PCR_MAX_LOTS=${maxLots}`);
+
+    // partial booking logic: if locked, limit the target lots to the locked max trades
+    let targetLots = Math.min(snap.lots.targetLots, maxLots);
     if (snap.lots.targetLots > maxLots)
       this.logger.warn(`Target lots clamped to PCR_MAX_LOTS=${maxLots}`);
+
+    // partial booking cap (checked against the fresh config, so disabling works at once)
+    const lock =
+      fresh.enablePartialBookingLogic === true
+        ? await this.partial.getLock(id)
+        : null;
+    const targetTrend =
+      !isOpt || snap.optionType === 'CE'
+        ? effSide === 'BUY'
+          ? 'BULLISH'
+          : 'BEARISH'
+        : effSide === 'BUY'
+          ? 'BEARISH'
+          : 'BULLISH';
+    if (lock && lock.trend === targetTrend) {
+      const cap = lock.lockedMaxTrades * c.lotsPerTrade;
+      if (targetLots > cap) {
+        this.logger.log(
+          `PCR ${c.contractName}: partial booking lock, target ${targetLots} -> ${cap} lots`,
+        );
+        targetLots = cap;
+      }
+    }
+    //end partial booking logic
 
     const diff = Math.round(targetLots - heldLots);
 
@@ -328,6 +359,7 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
       windowOpen,
       priceLevel,
       priceOk,
+      partialLock: lock,
       plan,
     };
 
