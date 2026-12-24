@@ -8,6 +8,22 @@ import { PcrPosition } from './pcr-strategy.types';
 /*
 Partial booking: when price runs far beyond priceLevel in the trade's favour, cap the
 trades per side (without touching the config). Unlock when flat or price returns to the level.
+
+
+ High-Level Flow
+
+Every ~10 seconds, your main trading engine calls evaluate(). The logic splits into two paths depending on whether a lock already exists on disk:
+1. Validation Check: Is the partial booking feature enabled, strategy ACTIVE, maxTrades > 1, and priceLevel > 0? If no → delete any lock and exit.
+2. Broker Health Check: If the broker API failed to fetch positions (!positionsOk), do nothing and return the existing lock state safely.
+3. Path A — Lock ALREADY Exists:
+	• Are positions closed? If no open positions match the locked trend for 3 consecutive cycles (~30 seconds), unlock and exit.
+	• Did config change? If you updated priceLevel or lockMaxQuantityPercent in the database, update the lock file.
+	• Did price pull back? Check live price (ltp) and recent 1-minute candles. If price touched or crossed back over priceLevel, unlock and exit.
+4. Path B — NO Lock Exists:
+	• Check every open position's trend (BULLISH or BEARISH).
+	• Calculate if the price moved beyond priceLevel by more than farPercentage.
+	• If yes → create a lock JSON file on disk capping lockedMaxTrades and return it.
+
 */
 
 export type PcrTrend = 'BULLISH' | 'BEARISH';
