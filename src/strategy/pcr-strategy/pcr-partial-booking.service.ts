@@ -25,6 +25,7 @@ export class PcrPartialBookingService {
   // NOT inside data/pcrStrategy: that folder's *.json files are pruned and read as snapshots
   private readonly DIR = path.join(process.cwd(), 'data', 'pcrStrategyLock');
   private readonly lastCandleCheck = new Map<string, number>(); // configId -> minute
+  private readonly flatCount = new Map<string, number>(); // configId -> empty cycles
 
   private file(id: string) {
     return path.join(this.DIR, `${id}.json`);
@@ -50,6 +51,7 @@ export class PcrPartialBookingService {
     if (!(await fs.pathExists(this.file(id)))) return;
     await fs.remove(this.file(id));
     this.lastCandleCheck.delete(id);
+    this.flatCount.delete(id); // additional: reset flat count when lock is cleared
     this.logger.log(`Partial booking unlocked (${id}): ${why}`);
   }
 
@@ -94,21 +96,38 @@ export class PcrPartialBookingService {
 
     if (lock) {
       if (!open.has(lock.trend)) {
-        await this.clearLock(id, `no open ${lock.trend} positions`);
+        const n = (this.flatCount.get(id) ?? 0) + 1;
+        this.flatCount.set(id, n);
+        if (n < 3) return lock; // about 30s of confirmed flat
+        await this.clearLock(
+          id,
+          `no open ${lock.trend} positions for ${n} cycles`,
+        );
         return null;
       }
+      this.flatCount.delete(id);
+
+      let dirty = false;
       if (lock.priceLevel !== level) {
-        await this.clearLock(id, 'priceLevel changed');
-        return null;
+        this.logger.log(
+          `Partial lock level moved (${id}): ${lock.priceLevel} -> ${level}`,
+        );
+        lock.priceLevel = level;
+        lock.lockedAt = new Date().toISOString(); // ignore candles from before the change
+        dirty = true;
       }
       if (await this.touchedLevel(id, lock, und, ltp)) {
-        await this.clearLock(id, `price returned to level ${level}`);
+        await this.clearLock(
+          id,
+          `price returned to level ${level}, ltp ${ltp}`,
+        );
         return null;
       }
       if (lock.lockedMaxTrades !== lockedMaxTrades) {
-        lock.lockedMaxTrades = lockedMaxTrades; // config was edited
-        await this.saveLock(id, lock);
+        lock.lockedMaxTrades = lockedMaxTrades;
+        dirty = true;
       }
+      if (dirty) await this.saveLock(id, lock);
       return lock;
     }
 
@@ -146,7 +165,9 @@ export class PcrPartialBookingService {
     const level = lock.priceLevel;
 
     // live price already back at the level
-    if (ltp != null && (bull ? ltp <= level : ltp >= level)) return true;
+    if (ltp != null && ltp > 0 && (bull ? ltp <= level : ltp >= level))
+      return true;
+
     if (!und) return false;
 
     const minute = Math.floor(Date.now() / 60_000);
