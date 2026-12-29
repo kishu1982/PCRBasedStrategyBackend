@@ -13,6 +13,7 @@ import { PcrStrategyConfigEntity } from './entities/pcr-strategy-config.entity';
 import { MarketService } from 'src/market/market.service';
 import { isTradingWindowOpen } from './pcr-time.util';
 import { PcrPartialBookingService } from './pcr-partial-booking.service';
+import { isSquareOffDue } from './pcr-squareoff.util';
 
 /*
 Every 5s: reads the snapshot, compares with live positions, plans and places orders, and records the result
@@ -176,6 +177,13 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
     // skip if snapshot in inactive
     const fresh = await this.configService.findById(String(c.id));
     if (fresh.status !== 'ACTIVE') return skip('Config is INACTIVE');
+
+    if (isSquareOffDue(fresh))
+      return {
+        status: 'NOOP' as const,
+        reason: 'Auto square-off time passed: no trading',
+        orders: [] as PlannedOrder[],
+      };
 
     const snap = await this.calc.readSnapshot(c);
     if (!snap) return skip('No snapshot yet');
@@ -445,7 +453,7 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
   /** Close every open position on one trend side. Called by PcrTrendExitService. */
   async closeBySide(
     id: string,
-    trend: 'BULLISH' | 'BEARISH',
+    trend: 'BULLISH' | 'BEARISH' | 'ALL',
   ): Promise<PcrExecutionResult> {
     if (this.busy.has(id))
       return { status: 'SKIPPED', reason: 'Rebalance running', orders: [] };
@@ -469,6 +477,17 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
       const isBullish = (p: { optType: string | null; netQty: number }) =>
         isOpt ? (p.optType === 'CE') === p.netQty > 0 : p.netQty > 0;
 
+      if (
+        trend === 'ALL' &&
+        executionEnabled &&
+        !(await this.cancelPendingPcrOrders(c))
+      )
+        return {
+          status: 'SKIPPED',
+          reason: 'Could not cancel pending orders',
+          orders: [],
+        };
+
       const live = await this.calc.fetchNetPositions();
       if (!live.ok)
         return {
@@ -480,20 +499,28 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
       const universe = await this.calc.getTradeUniverse(c);
       const plan: PlannedOrder[] = this.calc
         .mapPositions(universe, live.rows)
-        .filter((p) => p.netQty !== 0 && isBullish(p) === (trend === 'BULLISH'))
+        .filter(
+          (p) =>
+            p.netQty !== 0 &&
+            (trend === 'ALL' || isBullish(p) === (trend === 'BULLISH')),
+        )
         .map((p) => ({
           exchange: p.exchange,
           token: p.token,
           tradingSymbol: p.tradingSymbol,
           side: p.netQty > 0 ? ('S' as const) : ('B' as const),
           quantity: Math.abs(p.netQty),
-          reason: `TREND EXIT: close ${trend} position`,
+          reason:
+            trend === 'ALL'
+              ? 'AUTO SQUARE-OFF: close position'
+              : `TREND EXIT: close ${trend} position`,
           opens: false,
         }));
 
       const info: any = {
         at: new Date().toISOString(),
-        trendExit: true,
+        trendExit: trend !== 'ALL',
+        autoSquareOff: trend === 'ALL',
         trend,
         plan,
       };

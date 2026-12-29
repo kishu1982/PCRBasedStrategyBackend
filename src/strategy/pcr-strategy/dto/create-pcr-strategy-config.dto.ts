@@ -121,4 +121,12 @@ export class CreatePcrStrategyConfigDto {
   @Min(1)
   @Max(100)
   lockMaxQuantityPercent?: number;
+
+  @IsOptional() @IsBoolean() enableAutoSquareOff?: boolean;
+
+  @IsOptional()
+  @Matches(HMS, {
+    message: 'autoSquareOffTime must look like 15:28:30 (HH:MM:SS)',
+  })
+  autoSquareOffTime?: string;
 }

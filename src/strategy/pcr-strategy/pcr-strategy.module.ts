@@ -13,6 +13,7 @@ import { MarketModule } from '@/market/market.module';
 import { PcrPoiService } from './pcr-poi.service';
 import { PcrTrendExitService } from './pcr-trend-exit.service';
 import { PcrPartialBookingService } from './pcr-partial-booking.service';
+import { PcrAutoSquareOffService } from './pcr-auto-squareoff.service';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { PcrPartialBookingService } from './pcr-partial-booking.service';
     PcrPoiService,
     PcrTrendExitService,
     PcrPartialBookingService,
+    PcrAutoSquareOffService,
   ],
   exports: [PcrCalculationService],
 })

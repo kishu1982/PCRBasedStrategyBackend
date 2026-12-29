@@ -69,6 +69,12 @@ export class PcrStrategyConfigEntity {
   @Column({ nullable: true })
   lockMaxQuantityPercent?: number; // default 50 (%)
 
+  @Column({ nullable: true })
+  enableAutoSquareOff?: boolean; // default false
+
+  @Column({ nullable: true })
+  autoSquareOffTime?: string; // IST 'HH:MM:SS'
+
   @CreateDateColumn() createdAt: Date;
   @UpdateDateColumn() updatedAt: Date;
 }

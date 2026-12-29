@@ -94,6 +94,8 @@ export class PcrStrategyConfigService {
         enablePartialBookingLogic: false,
         farPercentage: 0.16,
         lockMaxQuantityPercent: 50,
+        enableAutoSquareOff: false,
+        autoSquareOffTime: '15:28:30',
         ...data,
       });
       return await this.repo.save(entity);
@@ -154,6 +156,14 @@ export class PcrStrategyConfigService {
     if (name !== existing.contractName || expiry !== existing.pcrExpiry) {
       await this.assertNoDuplicate(name, expiry, id);
     }
+
+    // auto square-off check requires a time to be set, and vice versa
+    if (
+      (data.enableAutoSquareOff ?? existing.enableAutoSquareOff) &&
+      !(data.autoSquareOffTime ?? existing.autoSquareOffTime)
+    )
+      throw new BadRequestException('autoSquareOffTime is required');
+
     Object.assign(existing, data);
     return this.repo.save(existing);
   }
