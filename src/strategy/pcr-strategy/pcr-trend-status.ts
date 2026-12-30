@@ -1,5 +1,5 @@
 export interface TrendExitStatus {
-  state: 'NO_DATA' | 'ON_LEVEL' | 'COUNTING' | 'DUE';
+  state: 'NO_DATA' | 'ON_LEVEL' | 'NO_POSITION' | 'COUNTING' | 'DUE';
   zone?: 'ABOVE' | 'BELOW';
   trendToExit?: 'BULLISH' | 'BEARISH';
   level: number;

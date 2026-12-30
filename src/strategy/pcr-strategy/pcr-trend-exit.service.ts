@@ -123,6 +123,34 @@ export class PcrTrendExitService implements OnModuleInit, OnModuleDestroy {
             continue;
           }
 
+          // check if there are any positions to exit on this side
+          const trend = zone === 'ABOVE' ? 'BEARISH' : 'BULLISH';
+          const hasTarget =
+            snap!.positionsOk === false || // positions unknown: keep the timer
+            snap!.openPositions.some((p) => {
+              const bullish = p.optType
+                ? (p.optType === 'CE') === p.netQty > 0
+                : p.netQty > 0;
+              return bullish === (trend === 'BULLISH');
+            });
+          if (!hasTarget) {
+            this.state.delete(id);
+            trendExitStatus.set(id, {
+              state: 'NO_POSITION',
+              zone,
+              trendToExit: trend,
+              level,
+              ltp,
+            });
+            this.say(
+              id,
+              `nopos-${zone}`,
+              `${tag}: no ${trend} position, timer idle`,
+            );
+            continue;
+          }
+
+          // start or continue the timer
           let s = this.state.get(id);
           if (!s || s.zone !== zone) {
             s = { zone, level, since: now, lastTry: 0 };
@@ -134,7 +162,6 @@ export class PcrTrendExitService implements OnModuleInit, OnModuleDestroy {
             );
           }
 
-          const trend = zone === 'ABOVE' ? 'BEARISH' : 'BULLISH';
           const due = now - s.since >= sustainMs;
 
           if (due && now - s.lastTry >= this.RETRY_MS) {
