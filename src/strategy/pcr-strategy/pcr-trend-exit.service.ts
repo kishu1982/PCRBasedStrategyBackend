@@ -124,7 +124,7 @@ export class PcrTrendExitService implements OnModuleInit, OnModuleDestroy {
           }
 
           let s = this.state.get(id);
-          if (!s || s.zone !== zone || s.level !== level) {
+          if (!s || s.zone !== zone) {
             s = { zone, level, since: now, lastTry: 0 };
             this.state.set(id, s);
             this.say(
