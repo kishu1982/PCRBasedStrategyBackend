@@ -524,8 +524,17 @@ export class PcrExecutionService implements OnModuleInit, OnModuleDestroy {
         trend,
         plan,
       };
-      if (!plan.length)
-        return { status: 'NOOP', reason: 'Nothing to exit', orders: [] };
+      if (!plan.length) {
+        const open = this.calc
+          .mapPositions(universe, live.rows)
+          .filter((p) => p.netQty !== 0)
+          .map((p) => `${p.tradingSymbol}:${p.netQty}`);
+        return {
+          status: 'NOOP',
+          reason: `Nothing to exit. Matched open: [${open.join(', ')}], broker rows: ${live.rows.length}`,
+          orders: [],
+        };
+      }
 
       if (!executionEnabled) {
         this.logger.log(

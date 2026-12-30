@@ -1,5 +1,7 @@
 //Shared types (PcrInstrument, PcrPosition, PcrSnapshot)
 
+import type { getTrendExitStatus } from './pcr-trend-status';
+
 export interface PcrInstrument {
   exchange: string;
   token: string;
@@ -92,6 +94,7 @@ export interface PcrSnapshot {
     putCount: number;
     strikes: PcrStrikeUsed[];
   };
+  trendExit: ReturnType<typeof getTrendExitStatus>;
   lastExecution: any;
   updatedAt: string;
 }

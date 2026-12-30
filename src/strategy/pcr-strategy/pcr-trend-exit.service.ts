@@ -7,27 +7,23 @@ import {
 import { PcrStrategyConfigService } from './pcr-strategy-config.service';
 import { PcrCalculationService } from './pcr-calculation.service';
 import { PcrExecutionService } from './pcr-execution.service';
+import { trendExitStatus } from './pcr-trend-status';
 
 /*
-Every 5s: for configs with exitOppositeEnabled + priceLevel > 0, times how long the underlying LTP
-stays on one side of the level. Once it has stayed there for exitSustainMinutes:
+Every 5s: for ACTIVE configs with exitOppositeEnabled + priceLevel > 0, times how long the underlying
+stays on one side of the level. After exitSustainMinutes:
   above level -> exit bearish positions,  below level -> exit bullish positions
-
-Behaviour to know about
-Timer resets: it restarts when price crosses the level, when you edit priceLevel, when the config goes inactive, when the snapshot is stale (over 30s old), or when LTP is exactly on the level. A server restart also resets it. I chose this on purpose so it never exits on unverified data.
-Retries: once the timer has elapsed, it re-checks every 30s while the condition holds. A failed exit is retried, and a position that somehow reappears on the wrong side is closed again. If there is nothing to exit, nothing is cancelled or placed.
-Synthetic underlying: if PCR_USE_SYNTHETIC_UNDERLYING=true, the price compared is the synthetic future, the same as in your price gate.
-Session and execution flags:
-Exits only run inside the exchange session.
-They respect PCR_EXECUTION_ENABLED; when it is off you get a DRY_RUN log line and a lastExecution entry marked trendExit: true.
-
+The timer restarts on a level cross, level edit, stale data, LTP exactly on the level or server restart.
+While the condition holds after that, it re-checks every 30s.
 */
 
 interface SideState {
   zone: 'ABOVE' | 'BELOW';
   level: number;
-  since: number; // ms timestamp when price first went to this side
-  lastTry: number; // last time an exit was attempted (retry throttle)
+  since: number; // when price first went to this side
+  lastTry: number; // last exit attempt (retry throttle)
+  lastResult?: string;
+  lastReason?: string;
 }
 
 @Injectable()
@@ -36,9 +32,10 @@ export class PcrTrendExitService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private scanning = false;
   private readonly state = new Map<string, SideState>();
+  private readonly lastMsg = new Map<string, string>();
 
   private readonly SCAN_MS = 5_000;
-  private readonly RETRY_MS = 30_000; // while the condition holds, re-check/retry at most this often
+  private readonly RETRY_MS = 30_000;
   private readonly MAX_SNAPSHOT_AGE_MS = 30_000;
 
   constructor(
@@ -58,67 +55,116 @@ export class PcrTrendExitService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
   }
 
+  /** logs only when the event changes, so a 5s loop doesn't flood the log */
+  private say(id: string, key: string, msg: string) {
+    if (this.lastMsg.get(id) === key) return;
+    this.lastMsg.set(id, key);
+    this.logger.warn(msg);
+  }
+
   private async scan() {
     if (this.scanning) return;
     this.scanning = true;
     try {
       const configs = await this.configService.getActiveConfigs();
       const activeIds = new Set(configs.map((c) => String(c.id)));
+
+      // forget deactivated or deleted configs
       for (const id of this.state.keys())
-        if (!activeIds.has(id)) this.state.delete(id); // deactivated/deleted: forget the timer
+        if (!activeIds.has(id)) this.state.delete(id);
+      for (const id of trendExitStatus.keys())
+        if (!activeIds.has(id)) trendExitStatus.delete(id);
 
       const now = Date.now();
       for (const c of configs) {
         const id = String(c.id);
-        const level = Number(c.priceLevel ?? 0);
-        const sustainMs = Number(c.exitSustainMinutes ?? 3) * 60_000;
+        try {
+          const level = Number(c.priceLevel ?? 0);
+          const sustainMs = Number(c.exitSustainMinutes ?? 3) * 60_000;
+          const tag = `PCR trend-exit ${c.contractName}`;
 
-        // feature off or not configured: no timer
-        if (
-          c.exitOppositeEnabled !== true ||
-          !(level > 0) ||
-          !(sustainMs > 0)
-        ) {
-          this.state.delete(id);
-          continue;
-        }
+          if (
+            c.exitOppositeEnabled !== true ||
+            !(level > 0) ||
+            !(sustainMs > 0)
+          ) {
+            this.state.delete(id);
+            trendExitStatus.delete(id);
+            continue;
+          }
 
-        // only trust a fresh snapshot with a live underlying price, otherwise restart the timer
-        const snap = await this.calc.readSnapshot(c);
-        const ltp = snap?.underlying?.ltp;
-        const fresh =
-          !!snap &&
-          now - new Date(snap.updatedAt).getTime() <= this.MAX_SNAPSHOT_AGE_MS;
-        if (!fresh || ltp == null) {
-          this.state.delete(id);
-          continue;
-        }
+          const snap = await this.calc.readSnapshot(c);
+          const ltp = snap?.underlying?.ltp;
+          const age = snap ? now - new Date(snap.updatedAt).getTime() : null;
+          if (
+            age == null ||
+            !(age <= this.MAX_SNAPSHOT_AGE_MS) ||
+            ltp == null
+          ) {
+            this.state.delete(id);
+            trendExitStatus.set(id, { state: 'NO_DATA', level, ltp });
+            this.say(
+              id,
+              'nodata',
+              `${tag}: timer reset, no fresh data (ageMs=${age}, ltp=${ltp})`,
+            );
+            continue;
+          }
 
-        const zone: 'ABOVE' | 'BELOW' | null =
-          ltp > level ? 'ABOVE' : ltp < level ? 'BELOW' : null;
-        if (!zone) {
-          this.state.delete(id); // exactly on the level is not "sustained" on either side
-          continue;
-        }
+          const zone = ltp > level ? 'ABOVE' : ltp < level ? 'BELOW' : null;
+          if (!zone) {
+            this.state.delete(id);
+            trendExitStatus.set(id, { state: 'ON_LEVEL', level, ltp });
+            this.say(
+              id,
+              'onlevel',
+              `${tag}: timer reset, ltp ${ltp} is on level`,
+            );
+            continue;
+          }
 
-        let s = this.state.get(id);
-        if (!s || s.zone !== zone || s.level !== level) {
-          // crossed the level (or level was edited): start a new timer
-          this.state.set(id, { zone, level, since: now, lastTry: 0 });
-          continue;
-        }
+          let s = this.state.get(id);
+          if (!s || s.zone !== zone || s.level !== level) {
+            s = { zone, level, since: now, lastTry: 0 };
+            this.state.set(id, s);
+            this.say(
+              id,
+              `start-${zone}-${now}`,
+              `${tag}: timer started, ltp ${ltp} ${zone} ${level}`,
+            );
+          }
 
-        if (now - s.since < sustainMs) continue; // not sustained long enough yet
-        if (now - s.lastTry < this.RETRY_MS) continue;
+          const trend = zone === 'ABOVE' ? 'BEARISH' : 'BULLISH';
+          const due = now - s.since >= sustainMs;
 
-        const trend = zone === 'ABOVE' ? 'BEARISH' : 'BULLISH';
-        const res = await this.execution.closeBySide(id, trend);
-        if (res.status !== 'SKIPPED') s.lastTry = now; // skipped = try again next scan
+          if (due && now - s.lastTry >= this.RETRY_MS) {
+            const res = await this.execution.closeBySide(id, trend);
+            if (res.status !== 'SKIPPED') s.lastTry = now;
+            s.lastResult = res.status;
+            s.lastReason = res.reason;
+            this.say(
+              id,
+              `exit-${trend}-${res.status}-${res.reason}`,
+              `${tag}: ltp ${ltp} ${zone} ${level} -> exit ${trend}: ${res.status} ${res.reason ?? ''}`,
+            );
+          }
 
-        if (res.status !== 'NOOP' && res.status !== 'SKIPPED')
-          this.logger.warn(
-            `PCR ${c.contractName}: underlying ${ltp} ${zone} ${level} for ${Math.round((now - s.since) / 1000)}s -> exit ${trend}: ${res.status}`,
+          trendExitStatus.set(id, {
+            state: due ? 'DUE' : 'COUNTING',
+            zone,
+            trendToExit: trend,
+            level,
+            ltp,
+            since: new Date(s.since).toISOString(),
+            exitAt: new Date(s.since + sustainMs).toISOString(),
+            lastResult: s.lastResult,
+            lastReason: s.lastReason,
+          });
+        } catch (e: any) {
+          this.logger.error(
+            `PCR trend-exit ${c.contractName} failed: ${e?.message}`,
           );
+        }
       }
     } finally {
       this.scanning = false;

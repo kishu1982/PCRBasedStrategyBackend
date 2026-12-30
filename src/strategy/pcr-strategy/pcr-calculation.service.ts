@@ -22,6 +22,7 @@ import { ConfigService } from '@nestjs/config';
 import { isTradingWindowOpen } from './pcr-time.util';
 import { PcrPoiService } from './pcr-poi.service';
 import { PcrPartialBookingService } from './pcr-partial-booking.service';
+import { getTrendExitStatus } from './pcr-trend-status';
 
 /*
 Every 10s: sums OI to get PCR, computes target lots, picks the contract, lists open positions, writes the snapshot JSON, deletes orphan snapshots, and holds the tick cache and subscription list
@@ -650,6 +651,7 @@ export class PcrCalculationService implements OnModuleInit, OnModuleDestroy {
         ...this.describeStrikes(pcrChain, undLtp, ignoreRound, useChange),
       },
       lastExecution: this.lastExecution.get(String(cfg.id)) ?? null,
+      trendExit: getTrendExitStatus(String(cfg.id)), // to get timer of trend exit, if any
       updatedAt: new Date().toISOString(),
     };
   }
