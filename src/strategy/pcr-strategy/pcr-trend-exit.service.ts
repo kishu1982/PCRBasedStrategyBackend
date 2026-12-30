@@ -138,14 +138,44 @@ export class PcrTrendExitService implements OnModuleInit, OnModuleDestroy {
           const due = now - s.since >= sustainMs;
 
           if (due && now - s.lastTry >= this.RETRY_MS) {
-            const res = await this.execution.closeBySide(id, trend);
-            if (res.status !== 'SKIPPED') s.lastTry = now;
-            s.lastResult = res.status;
-            s.lastReason = res.reason;
+            // visible in the JSON if the call below hangs
+            trendExitStatus.set(id, {
+              state: 'DUE',
+              zone,
+              trendToExit: trend,
+              level,
+              ltp,
+              since: new Date(s.since).toISOString(),
+              exitAt: new Date(s.since + sustainMs).toISOString(),
+              lastResult: 'TRYING',
+            });
+
+            let result: string;
+            let reason: string;
+            try {
+              const res = await this.execution.closeBySide(id, trend);
+              if (res.status !== 'SKIPPED') s.lastTry = now;
+              result = res.status;
+              reason =
+                res.reason ??
+                res.orders
+                  .map(
+                    (o: any) =>
+                      `${o.side} ${o.quantity} ${o.tradingSymbol}: ${o.error ?? o.orderNo ?? 'planned'}`,
+                  )
+                  .join('; ');
+            } catch (e: any) {
+              s.lastTry = now;
+              result = 'FAILED';
+              reason = e?.message ?? String(e);
+            }
+
+            s.lastResult = result;
+            s.lastReason = reason;
             this.say(
               id,
-              `exit-${trend}-${res.status}-${res.reason}`,
-              `${tag}: ltp ${ltp} ${zone} ${level} -> exit ${trend}: ${res.status} ${res.reason ?? ''}`,
+              `exit-${trend}-${result}-${reason}`,
+              `${tag}: ltp ${ltp} ${zone} ${level} -> exit ${trend}: ${result} ${reason}`,
             );
           }
 
